@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">青桔自动还车</string>
+    <string name="notif_listener_label">青桔还车短信监听</string>
+    <string name="accessibility_service_label">青桔自动还车无障碍</string>
+    <string name="accessibility_service_desc">检测到滴滴青桔还车提醒短信后，自动打开滴滴进入青桔骑行页、关闭营销弹窗并点击还车按钮。仅在触发还车任务时工作。</string>
+</resources>
