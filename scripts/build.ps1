@@ -233,20 +233,33 @@ foreach ($t in $targets) {
     $outputs += Build-OneFlavor $t
 }
 
-# 打包 KernelSU 模块 ZIP（确保 Unix LF 换行）
+# 打包 KernelSU / Magisk / APatch 通用模块 ZIP（递归保留 META-INF，强制 Unix LF 换行与正斜杠路径）
 Write-Host "`n=== 打包 KernelSU 模块 ZIP ===" -ForegroundColor Yellow
 $modStage = Join-Path $buildDir "mod_stage"
 if (Test-Path $modStage) { Remove-Item -Recurse -Force $modStage }
 New-Item -ItemType Directory -Force -Path $modStage | Out-Null
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-Get-ChildItem $modDir -File | ForEach-Object {
-    $txt = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8) -replace "`r`n", "`n"
-    [System.IO.File]::WriteAllText((Join-Path $modStage $_.Name), $txt, $utf8NoBom)
-}
+$modRootResolved = (Resolve-Path $modDir).Path
 $modZip = Join-Path $buildDir "didibikereturn-kernelsu-module.zip"
 if (Test-Path $modZip) { Remove-Item -Force $modZip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($modStage, $modZip)
+$zipOut = [System.IO.Compression.ZipFile]::Open($modZip, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Get-ChildItem $modRootResolved -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $relPath = $_.FullName.Substring($modRootResolved.Length).TrimStart('\', '/')
+        $stagePath = Join-Path $modStage $relPath
+        $stageParent = Split-Path -Parent $stagePath
+        if (-not (Test-Path $stageParent)) { New-Item -ItemType Directory -Force -Path $stageParent | Out-Null }
+        $txt = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8) -replace "`r`n", "`n"
+        [System.IO.File]::WriteAllText($stagePath, $txt, $utf8NoBom)
+        $entryName = $relPath -replace '\\', '/'
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zipOut, $stagePath, $entryName, [System.IO.Compression.CompressionLevel]::Optimal
+        ) | Out-Null
+    }
+} finally {
+    $zipOut.Dispose()
+}
 $outputs += (Get-Item $modZip)
 
 Write-Host "`n构建完成，产物清单：" -ForegroundColor Green

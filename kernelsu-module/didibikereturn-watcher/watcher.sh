@@ -5,9 +5,22 @@ STATE_DIR="/data/adb/didibikereturn-watcher"
 PID_FILE="$STATE_DIR/inotifyd.pid"
 LAST_ID_FILE="$STATE_DIR/last_sms_id"
 LOG_FILE="$STATE_DIR/watcher.log"
-BB="/data/adb/ksu/bin/busybox"
+
+# 按优先级自动探测 KernelSU / SukiSU / APatch / Magisk 内置 busybox
+BB=""
+for candidate in \
+  "/data/adb/ksu/bin/busybox" \
+  "/data/adb/ap/bin/busybox" \
+  "/data/adb/magisk/busybox"
+do
+  if [ -x "$candidate" ]; then
+    BB="$candidate"
+    break
+  fi
+done
 
 mkdir -p "$STATE_DIR"
+chmod 0755 "$MODDIR/on_sms_event.sh" "$MODDIR/trigger_return.sh" 2>/dev/null
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"
@@ -51,14 +64,15 @@ if [ -z "$WATCH_ARGS" ]; then
   exit 1
 fi
 
-INOTIFY_BIN="$BB inotifyd"
-if [ ! -x "$BB" ]; then
+if [ -n "$BB" ] && [ -x "$BB" ]; then
+  INOTIFY_BIN="$BB inotifyd"
+else
   INOTIFY_BIN="/system/bin/inotifyd"
 fi
 
 log "启动事件驱动短信监听: $INOTIFY_BIN $MODDIR/on_sms_event.sh$WATCH_ARGS"
 # 彻底重定向 stdin/stdout/stderr 并 setsid 脱离会话，不阻塞调用方且零句柄泄漏
-if [ -x "$BB" ]; then
+if [ -n "$BB" ] && [ -x "$BB" ]; then
   # shellcheck disable=SC2086
   "$BB" setsid "$BB" inotifyd "$MODDIR/on_sms_event.sh" $WATCH_ARGS </dev/null >/dev/null 2>&1 &
 else

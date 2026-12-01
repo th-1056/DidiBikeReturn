@@ -42,9 +42,9 @@
 3. 点击页面中的 **「后台与受限设置指引」** 完成对应品牌的自启动配置。
 4. 点击 **「模拟收到还车短信」** 走一遍全流程测试。
 
-### 2. 已 Root 手机（KernelSU / SukiSU Ultra / KernelSU Next 零常驻）
+### 2. 已 Root 手机（KernelSU / SukiSU Ultra / KernelSU Next / APatch / Magisk 零常驻）
 1. 下载并安装 **`DidiBikeReturn-Full.apk`**。
-2. 下载 **`didibikereturn-kernelsu-module.zip`**（也可以在 App 的「KernelSU 模式 → KernelSU 监听模块」直接点按钮跳转 Releases 下载），在 KernelSU 管理器中刷入并重启手机。
+2. 下载 **`didibikereturn-kernelsu-module.zip`**（也可以在 App 的「KernelSU 模式 → KernelSU 监听模块」直接点按钮跳转 Releases 下载），在 KernelSU / SukiSU / APatch / Magisk 管理器中直接刷入并重启手机（包内已包含 `customize.sh` 自动赋权与标准 `META-INF` 引导）。
 3. 打开 App 确认顶部处于 **「KernelSU 模式」**，平时无需开启常驻通知监听和无障碍，也无需挂任何保活通知。
 
 ---

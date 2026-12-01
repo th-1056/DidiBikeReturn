@@ -127,8 +127,12 @@ else
   build_one_flavor "$FLAVOR"
 fi
 
-echo "=== Packaging KernelSU module zip ==="
+echo "=== Packaging KernelSU / Magisk / APatch module zip ==="
 MOD_ZIP="$BUILD_DIR/didibikereturn-kernelsu-module.zip"
 rm -f "$MOD_ZIP"
-(cd "$MOD_DIR" && zip -q -r "$MOD_ZIP" .)
+(
+  cd "$MOD_DIR"
+  chmod 0755 service.sh watcher.sh on_sms_event.sh trigger_return.sh uninstall.sh customize.sh META-INF/com/google/android/update-binary
+  zip -q -r "$MOD_ZIP" .
+)
 echo "BUILT: $MOD_ZIP"
