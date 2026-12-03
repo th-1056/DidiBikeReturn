@@ -111,8 +111,7 @@ DidiBikeReturn/
 │   └── didibikereturn-watcher/           # KernelSU 事件驱动（inotifyd）零常驻模块
 ├── scripts/
 │   ├── build.ps1 / build.sh              # Windows / Linux 通用双风味构建脚本
-│   ├── install_kernelsu.ps1              # ADB 一键热部署（Root 零常驻）
-│   └── rollback_kernelsu.ps1             # 一键回滚与清理脚本
+│   └── install_kernelsu.ps1              # ADB 一键热部署（Root 零常驻）
 ├── LICENSE                               # MIT License
 └── README.md
 ```
