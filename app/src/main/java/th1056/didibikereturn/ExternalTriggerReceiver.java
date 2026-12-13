@@ -26,6 +26,6 @@ public class ExternalTriggerReceiver extends BroadcastReceiver {
         boolean didiPrelaunched = intent.getBooleanExtra("didi_prelaunched", false);
 
         Prefs.appendLog(context, "收到外部模块按需唤醒[" + source + "] prelaunched=" + didiPrelaunched);
-        ReturnCoordinator.onExternalModuleTrigger(context, source, body, force, ephemeral, didiPrelaunched);
+        ReturnCoordinator.onExternalModuleTrigger(context, source, body, force, ephemeral, didiPrelaunched, true);
     }
 }

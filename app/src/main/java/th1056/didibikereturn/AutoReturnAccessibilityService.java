@@ -124,6 +124,7 @@ public class AutoReturnAccessibilityService extends AccessibilityService {
     private long lastReturnClickMs = 0L;
     private String clickedReturnLabel = "";
     private boolean currentTaskEphemeral = false;
+    private boolean launchFallbackShown = false;
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
@@ -239,7 +240,9 @@ public class AutoReturnAccessibilityService extends AccessibilityService {
         clickedReturnLabel = "";
         currentTaskEphemeral = ephemeral;
 
-        boolean wantRoot = Prefs.isUseRoot(this);
+        launchFallbackShown = false;
+        boolean wantRoot = Prefs.isUseRoot(this)
+                || (AppFlavor.ENABLE_KERNELSU_MODE && !Prefs.isKeepAliveMode(this));
         Prefs.appendLog(this, "启动自动还车[" + source + "] | 模式="
                 + (didiPrelaunched ? "KernelSU模块直达" : (wantRoot ? "Root直达" : "免Root通用"))
                 + (ephemeral ? " | 零常驻按需" : ""));
@@ -359,9 +362,16 @@ public class AutoReturnAccessibilityService extends AccessibilityService {
 
     private void stepFindQingjuEntry(List<UiNode> nodes) {
         if (nodes.isEmpty()) {
-            if (System.currentTimeMillis() - lastActionMs > 4_000L) {
-                lastActionMs = System.currentTimeMillis();
+            long nowMs = System.currentTimeMillis();
+            if (nowMs - lastActionMs > 4_000L) {
+                lastActionMs = nowMs;
                 RootHelper.launchDidiStandard(this);
+            }
+            // 后台拉起滴滴被系统拦截（Android 14+ BAL）时，8 秒后发一条可点击横幅兜底，点一下即可继续
+            if (!launchFallbackShown && nowMs - stateEnterMs > 8_000L) {
+                launchFallbackShown = true;
+                Prefs.appendLog(this, "滴滴未能在 8 秒内到前台（可能被系统拦截后台启动），已发点击横幅兜底");
+                NotificationHelper.showManualFallbackNotification(this, "滴滴无法自动唤起");
             }
             return;
         }
@@ -906,11 +916,33 @@ public class AutoReturnAccessibilityService extends AccessibilityService {
     }
 
     private void tapAt(int x, int y) {
+        dispatchTap(x, y, 90L, true);
+    }
+
+    /**
+     * 发送点按手势并监听结果：被系统取消或派发失败时记录日志，并用更长的按压时间自动重试一次。
+     */
+    private void dispatchTap(final int x, final int y, long durationMs, final boolean allowRetry) {
         Path path = new Path();
         path.moveTo(x, y);
         GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0L, 65L))
+                .addStroke(new GestureDescription.StrokeDescription(path, 0L, durationMs))
                 .build();
-        dispatchGesture(gesture, null, null);
+        boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override
+            public void onCancelled(GestureDescription gestureDescription) {
+                Prefs.appendLog(AutoReturnAccessibilityService.this,
+                        "点击手势被系统取消(" + x + "," + y + ")" + (allowRetry ? "，0.4 秒后重试一次" : ""));
+                if (allowRetry) {
+                    handler.postDelayed(() -> dispatchTap(x, y, 140L, false), 400L);
+                }
+            }
+        }, handler);
+        if (!accepted) {
+            Prefs.appendLog(this, "点击手势未被接受(" + x + "," + y + ")，请检查无障碍服务是否具备手势能力");
+            if (allowRetry) {
+                handler.postDelayed(() -> dispatchTap(x, y, 140L, false), 400L);
+            }
+        }
     }
 }

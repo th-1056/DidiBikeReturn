@@ -25,6 +25,7 @@ public final class Prefs {
     private static final String KEY_PENDING_TS = "pending_ts";
     private static final String KEY_PENDING_REASON = "pending_reason";
     private static final String KEY_PENDING_EPHEMERAL = "pending_ephemeral";
+    private static final String KEY_PENDING_FROM_MODULE = "pending_from_module";
     private static final String KEY_PENDING_A11Y_RUN = "pending_a11y_run";
     private static final String KEY_PENDING_A11Y_TS = "pending_a11y_ts";
     private static final String KEY_PENDING_A11Y_SRC = "pending_a11y_src";
@@ -133,12 +134,22 @@ public final class Prefs {
     }
 
     public static void setPendingReturn(Context ctx, boolean pending, String reason, boolean ephemeral) {
+        setPendingReturn(ctx, pending, reason, ephemeral, false);
+    }
+
+    public static void setPendingReturn(Context ctx, boolean pending, String reason,
+                                        boolean ephemeral, boolean fromModule) {
         sp(ctx).edit()
                 .putBoolean(KEY_PENDING_RETURN, pending)
                 .putLong(KEY_PENDING_TS, pending ? System.currentTimeMillis() : 0L)
                 .putString(KEY_PENDING_REASON, reason == null ? "" : reason)
                 .putBoolean(KEY_PENDING_EPHEMERAL, pending && ephemeral)
+                .putBoolean(KEY_PENDING_FROM_MODULE, pending && fromModule)
                 .apply();
+    }
+
+    public static boolean isPendingFromModule(Context ctx) {
+        return sp(ctx).getBoolean(KEY_PENDING_FROM_MODULE, false);
     }
 
     public static boolean isPendingEphemeral(Context ctx) {

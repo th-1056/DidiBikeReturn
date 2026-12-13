@@ -63,6 +63,25 @@ public final class RootHelper {
         }
     }
 
+    /**
+     * 把触发交给已刷入的 Root 模块执行（兼容正式模块 ID 与早期原型模块 ID），成功返回 true。
+     */
+    public static boolean delegateToModule(Context ctx, String source, String body) {
+        if (!AppFlavor.ENABLE_KERNELSU_MODE) return false;
+        String safeSrc = shellQuote(source);
+        String safeBody = shellQuote(body);
+        String script = "for p in /data/adb/modules/didibikereturn-watcher /data/adb/modules/qingju-sms-watcher; do "
+                + "if [ -x \"$p/trigger_return.sh\" ]; then \"$p/trigger_return.sh\" " + safeSrc + " " + safeBody
+                + " </dev/null >/dev/null 2>&1; exit 0; fi; done; exit 3";
+        return execSu(script, 10);
+    }
+
+    private static String shellQuote(String s) {
+        if (s == null) s = "";
+        String t = s.replace('\n', ' ').replace('\r', ' ').replace("'", " ");
+        return "'" + t + "'";
+    }
+
     public static boolean isDidiProcessRunning() {
         return execSu("pidof " + DIDI_PKG + " >/dev/null 2>&1", 3);
     }

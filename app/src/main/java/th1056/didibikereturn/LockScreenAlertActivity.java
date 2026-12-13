@@ -28,8 +28,6 @@ import android.widget.TextView;
  * 用户一旦解锁手机自动停止提醒并立即拉起滴滴青桔还车；也可点按钮取消本次自动还车。
  */
 public class LockScreenAlertActivity extends Activity {
-    private Ringtone ringtone;
-    private Vibrator vibrator;
     private boolean unlockReceiverReg = false;
 
     private final BroadcastReceiver unlockReceiver = new BroadcastReceiver() {
@@ -156,38 +154,11 @@ public class LockScreenAlertActivity extends Activity {
     }
 
     private void startAlarm() {
-        try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            ringtone = RingtoneManager.getRingtone(this, uri);
-            if (ringtone != null) {
-                ringtone.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build());
-                if (Build.VERSION.SDK_INT >= 28) {
-                    ringtone.setLooping(true);
-                }
-                ringtone.play();
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-            if (vibrator != null && vibrator.hasVibrator()) {
-                vibrator.vibrate(VibrationEffect.createWaveform(
-                        new long[]{0, 600, 400, 600, 400}, 0));
-            }
-        } catch (Throwable ignored) {}
+        AlarmAlertPlayer.start(this);
     }
 
     private void stopAlarm() {
-        try {
-            if (ringtone != null && ringtone.isPlaying()) ringtone.stop();
-        } catch (Throwable ignored) {}
-        try {
-            if (vibrator != null) vibrator.cancel();
-        } catch (Throwable ignored) {}
+        AlarmAlertPlayer.stop(this);
     }
 
     private void stopAlarmAndFinish() {

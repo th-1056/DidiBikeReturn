@@ -3,6 +3,8 @@ package th1056.didibikereturn;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 
 /**
@@ -60,6 +62,12 @@ public final class ReturnCoordinator {
     public static void onExternalModuleTrigger(
             Context ctx, String source, String body, boolean force,
             boolean ephemeral, boolean didiPrelaunched) {
+        onExternalModuleTrigger(ctx, source, body, force, ephemeral, didiPrelaunched, false);
+    }
+
+    public static void onExternalModuleTrigger(
+            Context ctx, String source, String body, boolean force,
+            boolean ephemeral, boolean didiPrelaunched, boolean fromModule) {
         Context app = ctx.getApplicationContext();
         if (!force && !Prefs.isEnabled(app)) {
             Prefs.appendLog(app, "总开关已关闭，忽略来源[" + source + "]的提醒");
@@ -92,8 +100,32 @@ public final class ReturnCoordinator {
         if (preview.length() > 48) preview = preview.substring(0, 48) + "...";
         Prefs.appendLog(app, "命中还车提醒[" + source + "]：" + preview);
 
+        // KernelSU 模式下由 App 自己（通知监听/手动模拟）收到的提醒，统一交给 Root 模块执行：
+        // 模块以 uid=0 拉起滴滴（免疫后台启动限制）、处理锁屏解锁监听、防 SmartPower 冻结。
+        if (!fromModule && AppFlavor.ENABLE_KERNELSU_MODE && !Prefs.isKeepAliveMode(app)) {
+            final String src = source;
+            final String bd = body == null ? "" : body;
+            final boolean eph = ephemeral;
+            final boolean prelaunched = didiPrelaunched;
+            new Thread(() -> {
+                boolean delegated = RootHelper.delegateToModule(app, src, bd);
+                if (delegated) {
+                    Prefs.appendLog(app, "已交由 KernelSU 模块执行还车流程[" + src + "]");
+                } else {
+                    Prefs.appendLog(app, "未找到可用的 KernelSU 模块，改由 App 本地流程执行");
+                    new Handler(Looper.getMainLooper()).post(
+                            () -> proceedLocal(app, src, eph, prelaunched, false));
+                }
+            }, "delegate-to-module").start();
+            return;
+        }
+        proceedLocal(app, source, ephemeral, didiPrelaunched, fromModule);
+    }
+
+    private static void proceedLocal(
+            Context app, String source, boolean ephemeral, boolean didiPrelaunched, boolean fromModule) {
         if (isDeviceLockedOrScreenOff(app)) {
-            Prefs.setPendingReturn(app, true, source, ephemeral);
+            Prefs.setPendingReturn(app, true, source, ephemeral, fromModule);
             Prefs.appendLog(app, "当前处于锁屏/息屏状态 -> 触发强响铃震动提醒，解锁后将倒计时 3 秒自动还车");
             // 仅免 Root 模式需要前台服务监听解锁；KernelSU 模式由模块内核协程监听，不挂常驻通知
             if (Prefs.isKeepAliveMode(app)) {
@@ -114,14 +146,16 @@ public final class ReturnCoordinator {
      */
     public static void onDeviceUnlocked(Context ctx) {
         Context app = ctx.getApplicationContext();
+        AlarmAlertPlayer.stop(app);
         if (!Prefs.hasValidPendingReturn(app)) return;
         String reason = Prefs.getPendingReason(app);
         boolean ephemeral = Prefs.isPendingEphemeral(app);
+        boolean fromModule = Prefs.isPendingFromModule(app);
         Prefs.setPendingReturn(app, false, "", false);
         NotificationHelper.cancelLockScreenAlert(app);
 
-        // KernelSU 模式下由模块直接拉起 UnlockConfirmActivity，避免重复弹出
-        if (!Prefs.isKeepAliveMode(app) && ephemeral) {
+        // 仅当本次提醒确由 KernelSU 模块发起时，才交给模块拉起 3 秒确认弹窗，避免重复弹出
+        if (fromModule) {
             Prefs.appendLog(app, "屏幕已解锁，交由 KernelSU 模块拉起 3 秒确认弹窗");
             return;
         }

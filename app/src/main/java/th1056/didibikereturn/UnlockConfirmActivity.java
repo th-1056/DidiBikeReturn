@@ -58,6 +58,12 @@ public class UnlockConfirmActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        // 若仍在锁屏界面被误拉起，绝不掐断正在响的锁屏闹铃，也不在锁屏背后空跑倒计时
+        if (ReturnCoordinator.isDeviceLockedOrScreenOff(this)) {
+            finish();
+            return;
+        }
+        AlarmAlertPlayer.stop(this);
 
         if (getIntent() != null) {
             String s = getIntent().getStringExtra("source");

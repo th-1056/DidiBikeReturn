@@ -104,14 +104,8 @@ public final class NotificationHelper {
 
         nm.notify(NOTIF_ID_ALERT, notif);
 
-        // 额外触发一次强震动，确保在静音/兜里也能察觉
-        try {
-            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
-            if (vib != null && vib.hasVibrator()) {
-                vib.vibrate(VibrationEffect.createWaveform(
-                        new long[]{0, 500, 200, 500, 200, 700}, -1));
-            }
-        } catch (Throwable ignored) {}
+        // 持续闹钟音量的循环响铃 + 震动（揣在口袋里也能察觉，解锁/取消/任务开始后立即停止）
+        AlarmAlertPlayer.start(ctx);
     }
 
     public static void cancelMonitorNotification(Context ctx) {
@@ -120,6 +114,7 @@ public final class NotificationHelper {
     }
 
     public static void cancelLockScreenAlert(Context ctx) {
+        AlarmAlertPlayer.stop(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(NOTIF_ID_ALERT);
     }
