@@ -1,6 +1,6 @@
 id=didibikereturn-watcher
 name=DidiBikeReturn SMS Watcher (KernelSU)
-version=v1.2.2
-versionCode=122
+version=v1.2.3
+versionCode=123
 author=th-1056
 description=Event-driven (inotifyd) SMS watcher for Didi Qingju return reminders (KernelSU / SukiSU / APatch / Magisk). Zero app keep-alive; wakes DidiBikeReturn & temporary accessibility service on demand.

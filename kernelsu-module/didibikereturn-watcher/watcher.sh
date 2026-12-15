@@ -1,13 +1,27 @@
 #!/system/bin/sh
-# 内核 inotifyd 事件驱动短信监听守护：平时完全阻塞在内核系统调用上（0% CPU、零轮询、零 App 常驻）
-# 幂等：可被 service.sh 守护循环反复调用；仅在 inotifyd 不存活或监听目录集合变化时才（重）启动。
+# 内核 inotifyd 事件驱动短信监听启动器：
+# - 仅监听 CE 单目录 /data/data/com.android.providers.telephony/databases:cw（避免 DE 目录重复事件）
+# - 启动前预生成 "青桔" UTF-8 字节偏移摘要 /dev/didibikereturn-watcher/qingju_fp，供 on_sms_event.sh 毫秒级预筛
+# - 传 --exec 时由 service.sh 原地替换为 inotifyd（零常驻 sh）；不传参数时后台热启动并立即退出
 MODDIR="${0%/*}"
-STATE_DIR="/data/adb/didibikereturn-watcher"     # 持久：日志、last_sms_id
-RUN_DIR="/dev/didibikereturn-watcher"            # 易失(tmpfs)：PID、防抖锁，重启自动清空，杜绝跨重启 PID 撞号与死锁
+STATE_DIR="/data/adb/didibikereturn-watcher"     # 持久：日志、last_sms_state
+RUN_DIR="/dev/didibikereturn-watcher"            # 易失(tmpfs)：PID、防抖锁、青桔指纹，重启自动清空
 PID_FILE="$RUN_DIR/inotifyd.pid"
 ARGS_FILE="$RUN_DIR/watch_args"
+FP_FILE="$RUN_DIR/qingju_fp"
 LAST_STATE_FILE="$STATE_DIR/last_sms_state"
 LOG_FILE="$STATE_DIR/watcher.log"
+DB_DIR="/data/data/com.android.providers.telephony/databases"
+WATCH_ARGS="$DB_DIR:cw"
+
+EXEC_MODE=0
+FORCE_RESTART=0
+for arg in "$@"; do
+  case "$arg" in
+    --exec) EXEC_MODE=1 ;;
+    --restart) FORCE_RESTART=1 ;;
+  esac
+done
 
 # 按优先级自动探测 KernelSU / SukiSU / APatch / Magisk 内置 busybox
 BB=""
@@ -22,6 +36,13 @@ do
   fi
 done
 
+SHA1_BIN="/system/bin/sha1sum"
+SORT_BIN="/system/bin/sort"
+if [ -n "$BB" ] && [ -x "$BB" ]; then
+  SHA1_BIN="$BB sha1sum"
+  SORT_BIN="$BB sort"
+fi
+
 mkdir -p "$STATE_DIR" "$RUN_DIR"
 chmod 0755 "$MODDIR/on_sms_event.sh" "$MODDIR/trigger_return.sh" 2>/dev/null
 
@@ -33,23 +54,12 @@ log() {
   fi
 }
 
-# 收集存在的短信数据库目录（监听目录而非单文件，防止 SQLite checkpoint 重建 WAL 后失联）。\n# 事件掩码用 c+w：c=文件被修改(WAL 写入期间文件一直保持打开，只有 c 才能在短信落库的瞬间触发)，w=写后关闭(checkpoint)。\n# 只用 w 会漏掉绝大多数真实短信。
-WATCH_ARGS=""
-for d in \
-  "/data/data/com.android.providers.telephony/databases" \
-  "/data/user_de/0/com.android.providers.telephony/databases"
-do
-  if [ -d "$d" ]; then
-    WATCH_ARGS="$WATCH_ARGS $d:cw"
-  fi
-done
-
-if [ -z "$WATCH_ARGS" ]; then
-  log "错误：未找到 telephony databases 目录，稍后重试"
+if [ ! -r "$DB_DIR/mmssms.db" ]; then
+  log "错误：CE 短信库 $DB_DIR/mmssms.db 不可读，退出启动"
   exit 1
 fi
 
-# 判断现有 inotifyd 是否健康：PID 存活 + 命令行确含 inotifyd + 监听目录集合与当前一致
+# 判断现有 inotifyd 是否健康：PID 存活且命令行确含 inotifyd
 is_inotifyd_pid() {
   [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -q "inotifyd"
 }
@@ -57,10 +67,10 @@ is_inotifyd_pid() {
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null)"
   if is_inotifyd_pid "$OLD_PID"; then
-    if [ "$(cat "$ARGS_FILE" 2>/dev/null)" = "$WATCH_ARGS" ]; then
+    if [ "$FORCE_RESTART" = "0" ] && [ "$EXEC_MODE" = "0" ] && [ "$(cat "$ARGS_FILE" 2>/dev/null)" = "$WATCH_ARGS" ]; then
       exit 0
     fi
-    log "监听目录集合已变化，重启 inotifyd (旧 pid=$OLD_PID)"
+    log "替换现有 inotifyd (旧 pid=$OLD_PID)"
     kill "$OLD_PID" 2>/dev/null
     sleep 1
   fi
@@ -77,19 +87,57 @@ if [ ! -f "$LAST_STATE_FILE" ]; then
   log "初始化 last_sms_state=${TOP_DATE}:${TOP_ID}"
 fi
 
+# 预生成当前短信库的 "青桔" 去重上下文集合摘要（22 字节前缀含 6B 毫秒时间戳，免疫 WAL 4KB 页拷贝与 checkpoint）
+calc_qingju_fp() {
+  FILES=""
+  [ -r "$DB_DIR/mmssms.db" ] && FILES="$DB_DIR/mmssms.db"
+  [ -r "$DB_DIR/mmssms.db-wal" ] && FILES="$FILES $DB_DIR/mmssms.db-wal"
+  [ -z "$FILES" ] && return 1
+  # shellcheck disable=SC2086
+  FP_LINE="$(LC_ALL=C /system/bin/grep -a -h -E -o '.{0,22}青桔' $FILES 2>/dev/null | $SORT_BIN -u | $SHA1_BIN)"
+  printf '%s' "${FP_LINE%% *}"
+}
+
+LC_ALL=C /system/bin/grep -a -h -E -o '.{0,22}x' /dev/null >/dev/null 2>&1
+RC=$?
+if [ "$RC" -le 1 ]; then
+  GREP_OK=1
+else
+  GREP_OK=0
+fi
+
+if [ "$GREP_OK" = "1" ]; then
+  INIT_FP="$(calc_qingju_fp)"
+  if [ -n "$INIT_FP" ]; then
+    printf '%s\n' "$INIT_FP" > "$FP_FILE"
+    log "初始化 qingju_fp=$INIT_FP"
+  fi
+else
+  rm -f "$FP_FILE" 2>/dev/null
+  log "提示：/system/bin/grep 不支持 -b，回退常规检查模式"
+fi
+
 # 清理可能残留的陈旧防抖锁
 rm -rf "$RUN_DIR/check.lock" 2>/dev/null
 
-log "启动事件驱动短信监听:${BB:+ $BB} inotifyd $MODDIR/on_sms_event.sh$WATCH_ARGS"
-# 彻底重定向 stdin/stdout/stderr 并 setsid 脱离会话，不阻塞调用方且零句柄泄漏
+log "启动单目录事件驱动短信监听:${BB:+ $BB} inotifyd $MODDIR/on_sms_event.sh $WATCH_ARGS (exec=$EXEC_MODE)"
+if [ "$EXEC_MODE" = "1" ]; then
+  echo "$$" > "$PID_FILE"
+  echo "$WATCH_ARGS" > "$ARGS_FILE"
+  if [ -n "$BB" ] && [ -x "$BB" ]; then
+    exec "$BB" inotifyd "$MODDIR/on_sms_event.sh" "$WATCH_ARGS" </dev/null >/dev/null 2>&1
+  else
+    exec /system/bin/inotifyd "$MODDIR/on_sms_event.sh" "$WATCH_ARGS" </dev/null >/dev/null 2>&1
+  fi
+fi
+
+# 非 exec 模式（手动热重启）：后台脱离会话拉起并立即退出
 if [ -n "$BB" ] && [ -x "$BB" ]; then
-  # shellcheck disable=SC2086
-  "$BB" setsid "$BB" inotifyd "$MODDIR/on_sms_event.sh" $WATCH_ARGS </dev/null >/dev/null 2>&1 &
+  "$BB" setsid "$BB" inotifyd "$MODDIR/on_sms_event.sh" "$WATCH_ARGS" </dev/null >/dev/null 2>&1 &
 else
-  # shellcheck disable=SC2086
-  /system/bin/inotifyd "$MODDIR/on_sms_event.sh" $WATCH_ARGS </dev/null >/dev/null 2>&1 &
+  /system/bin/inotifyd "$MODDIR/on_sms_event.sh" "$WATCH_ARGS" </dev/null >/dev/null 2>&1 &
 fi
 INOTIFY_PID="$!"
 echo "$INOTIFY_PID" > "$PID_FILE"
 echo "$WATCH_ARGS" > "$ARGS_FILE"
-log "inotifyd 已启动 (pid=$INOTIFY_PID)"
+log "inotifyd 已热启动 (pid=$INOTIFY_PID)"

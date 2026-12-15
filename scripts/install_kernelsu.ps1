@@ -38,7 +38,7 @@ if ($LASTEXITCODE -ne 0) { throw "APK 安装失败" }
 
 Write-Host "[2/3] 热部署 KernelSU 模块到 $remoteMod..." -ForegroundColor Cyan
 & adb shell "rm -rf /data/local/tmp/dbr_mod_stage && mkdir -p /data/local/tmp/dbr_mod_stage"
-& adb shell "su -c 'if [ -f /data/adb/didibikereturn-watcher/inotifyd.pid ]; then kill `cat /data/adb/didibikereturn-watcher/inotifyd.pid` 2>/dev/null; rm -f /data/adb/didibikereturn-watcher/inotifyd.pid; fi; mkdir -p $remoteMod'"
+& adb shell "su -c 'if [ -f /dev/didibikereturn-watcher/inotifyd.pid ]; then kill `cat /dev/didibikereturn-watcher/inotifyd.pid` 2>/dev/null; rm -f /dev/didibikereturn-watcher/inotifyd.pid; fi; if [ -f /data/adb/didibikereturn-watcher/inotifyd.pid ]; then kill `cat /data/adb/didibikereturn-watcher/inotifyd.pid` 2>/dev/null; rm -f /data/adb/didibikereturn-watcher/inotifyd.pid; fi; for p in `ps -A -o PID,ARGS | grep \"didibikereturn-watcher/service.sh\" | grep -v grep | awk \"{print \\\$1}\"`; do kill \$p 2>/dev/null; done; mkdir -p $remoteMod'"
 Get-ChildItem $modStage -File | ForEach-Object {
     & adb push $_.FullName "/data/local/tmp/dbr_mod_stage/$($_.Name)" | Out-Null
 }
@@ -60,7 +60,7 @@ function Remove-SecureListComponent([string]$key, [string]$comp) {
 Remove-SecureListComponent "enabled_notification_listeners" $notifCmp
 Remove-SecureListComponent "enabled_accessibility_services" $a11yCmp
 & adb shell "su -c 'am force-stop $pkg'"
-& adb shell "su -c '$remoteMod/watcher.sh'"
+& adb shell "su -c '$remoteMod/watcher.sh --restart'"
 Start-Sleep -Seconds 2
 & adb shell "su -c 'tail -n 5 /data/adb/didibikereturn-watcher/watcher.log'"
 Write-Host "部署完成！App 已切为零常驻，KernelSU 模块正在通过 inotifyd 监听短信。" -ForegroundColor Green
